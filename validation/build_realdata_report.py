@@ -187,18 +187,24 @@ def build():
 
 <h2>Summary</h2>
 <div class="keys">
-  <div class="key"><b>The artifact is z-motion</b><span>After 67.5 mJ laser stimuli the brain moves ~1.6 planes (µm) at
-  1.45 s and again at ~2.4 s. Each ROI's spurious excitation or suppression has the sign and size predicted by
+  <div class="key"><b>The artifact is z-motion</b><span>After 67.5 mJ laser stimuli the brain moves ~3 µm at 1.45 s
+  (mean per-patch depth, trial average) and again at ~2.4 s. Each ROI's spurious excitation or suppression has the sign and size predicted by
   F_anat (r = 0.58 across ROIs).</span></div>
   <div class="key"><b>Non-rigid F_anat works; rigid does not</b><span>The MATLAB non-rigid subtraction removes most
-  of the artifact in every session. A global zpos regression barely helps and removes 15–18% of real
-  signal.</span></div>
+  of the artifact in every session. A global zpos regression leaves most of the artifact.</span></div>
   <div class="key"><b>Per-patch, per-frame depth is essential</b><span>Using one depth for the whole field, or a fixed
   per-patch tilt, leaves the artifact almost intact. Smoothing patch depths over time or space also hurts.</span></div>
   <div class="key"><b>Two refinements help strong cases</b><span>Skipping the 3-frame movmean of F_anat and assigning
   soft (sub-plane) depths remove the residual left on D1M2 run1 (trial z-dependence
   {zdep('uni_mm3:ols')} → {zdep(SOFT + '_raw:ols')}). On weaker artifacts all F_anat methods already reach ~0.</span></div>
 </div>
+
+<p class="callout"><b>Corrected 1 December 2026.</b> Earlier versions said that the global zpos regression
+removes 15–18% of real signal. That came from an error in the injected-signal metric, which did not subtract the
+pre-stimulus baseline: the regression's constant term shifts every frame by the same small amount, and this was
+counted as lost signal. Measured from baseline, the regression keeps 95–101% of the injected signal, like the F_anat
+methods. Its problem is the artifact it leaves. The tables and figures below are recomputed. Section 6 also adds a
+new finding: the global z-position under-reports fast stimulus-locked jumps.</p>
 
 <h2>1 · Reproducing the example figures</h2>
 <p>The MATLAB analysis (<code>analyze_2p_with_Beh_func.m</code>, steps 1–6 and 11–12, 'F' / 'raw' path) is ported in
@@ -225,7 +231,8 @@ averages. All metrics below are built around the trial structure.</p>
 <h2>2 · Mechanism</h2>
 <figure><div class="plate">{img('fig_reproduction.png', 'Trial-averaged zpos and heatmaps')}</div>
 <figcaption>D1M2 run1, 67.5 mJ, same ROI order in all panels (sorted by the F_anat prediction). Top: the
-trial-averaged z-position jumps ~1.6 planes 0.45 s after laser onset. The F_anat prediction (right) reproduces the
+trial-averaged depth jumps ~3 µm 0.45 s after laser onset (mean per-patch depth, solid; the global
+z-position, dashed, shows only ~1.6 µm, see section 6). The F_anat prediction (right) reproduces the
 band and its per-ROI sign: ROIs whose anatomy dims when the focal plane moves are "suppressed", those that brighten
 are "excited".</figcaption></figure>
 <figure><div class="plate">{img('fig_mechanism.png', 'Per-ROI deflection vs F_anat prediction')}</div>
@@ -245,8 +252,8 @@ favour any of them.</p>
   in the z-jump window.</li>
   <li><b>Injected signal kept</b> (ground truth). Synthetic GCaMP responses (3 SD, τ = 0.3 s) are added to 30% of
   real ROIs, starting at the z-jump, with amplitude proportional to each trial's z-step (the worst case: real
-  activity coupled to the motion). The fraction of the injected trial-average that survives correction is
-  reported; 1 means nothing was removed.</li>
+  activity coupled to the motion). The fraction of the injected trial-average that survives correction,
+  measured from the pre-stimulus baseline, is reported; 1 means nothing was removed.</li>
   <li>Also computed: spontaneous z-jump triggered deflections, physiologically impossible frame-to-frame drops, and
   significance counts (section 5).</li>
 </ul>
@@ -298,6 +305,15 @@ the injection test is the check that real responses survive.</p>
   mcorr_movie.tiff). The comparison is unaffected; absolute ΔF/F values depend on this choice.</li>
   <li><b>R² rejection.</b> MATLAB rejects ROIs whose z-model explains R² &gt; 0.25. A better z-model raises R², so the
   rejection removes more ROIs (668 → 631 on D1M2 run1). It may be better to judge ROIs on the corrected trace.</li>
+  <li><b>The global z-position under-reports fast jumps.</b> <code>compute_zcorrel</code> takes the peak of
+  the whole-frame correlation with the z-stack after smoothing it over 3 planes. On D1M2 run1 that profile is almost
+  flat (six planes within 0.005 of the peak), so the smoothed peak barely follows a fast 1–3 µm jump. The
+  trial-averaged jump is 0.87 µm with the pipeline zpos, 1.44 µm from the same profile without the smoothing, and
+  1.47 µm as the mean per-patch depth (all trials, z-jump window). Slow drift is tracked correctly by all three
+  (slope ≈ 1). The global zpos regression with the unsmoothed z-position removes more of the artifact on D1M2 run1
+  (trial z-dependence +0.52 → +0.24) but still far less than non-rigid F_anat. The pipeline zpos is unchanged
+  because MATLAB reads it; per-patch depth search windows (±5 or ±8 planes) easily cover the lag.</li>
+  <li><b>Injected-signal metric</b> (fixed 1 December 2026): see the note at the top.</li>
   <li><b>zstack_shifted.tif</b> is written into the raw ZSeries folder; in production that is the source data
   directory.</li>
 </ul>
@@ -318,8 +334,8 @@ the injection test is the check that real responses survive.</p>
 <p>Pipeline changes are on the 2P-proc <code>benchmark</code> branch. MATLAB changes are on a local branch
 <code>zcorr_recommendations</code> of Analysis_2P_Manu (off <code>dev_manu</code>, not pushed).</p>
 <ol>
-  <li><b>Keep non-rigid F_anat subtraction; avoid rigid zpos.</b> MATLAB now warns when
-  <code>subtract_z = 'rigid'</code>.</li>
+  <li><b>Keep non-rigid F_anat subtraction; avoid rigid zpos.</b> The global zpos regression leaves most of
+  the artifact. MATLAB now warns when <code>subtract_z = 'rigid'</code>.</li>
   <li><b>No movmean on F_anat.</b> It is never worse on the held-out metric and keeps more signal. Default off in
   <code>run_roi_zcorr</code> (<code>roi_correction.f_anat_smoothing = 1</code>) and in MATLAB
   (<code>params.zcorr.f_anat_movmean = 1</code>). MATLAB now caches the unsmoothed <code>F_cell_anat_raw.mat</code>;

@@ -1540,6 +1540,10 @@ def choose_depth_mode_auto(F, candidates, zpos, alpha=0.01, boundaries=()):
     """
     from scipy.stats import wilcoxon
 
+    ev = np.flatnonzero(np.abs(np.diff(zpos)) >= 1) + 1
+    if len(ev) < 10:  # z-position (nearly) constant: nothing to choose from
+        return "argmax", {"n_events": int(len(ev)), "selected": "argmax",
+                          "reason": "fewer than 10 z-events"}
     ok = np.isfinite(F).all(1) & (F.mean(1) > 0)
     for v in candidates.values():
         ok &= np.isfinite(v).all(1) & (v.mean(1) > 0)

@@ -130,6 +130,25 @@ def corrected_variants(label):
     return d, out, stim, p
 
 
+def mean_patch_depth(exp, beta=200.0):
+    """Mean over patches of the soft per-patch depth (planes = µm), ±8 planes, σ = 1.
+
+    The global z-position (z_correlation.npz) is the peak of the whole-frame correlation after
+    smoothing over 3 planes; on these recordings it under-reports fast stimulus-locked jumps.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from modules import compute_zcorr as cz
+
+    pr = np.load(exp / "fanat_variants" / "fanat_profiles.npz")
+    r, zpos = pr["r"], pr["zpos"].astype(int)
+    planes = np.arange(r.shape[2])
+    out = np.zeros(len(zpos))
+    for a in range(0, len(zpos), 500):
+        q = cz.select_patch_depths(r[a : a + 500], zpos[a : a + 500], 8, 1.0, "soft", beta)
+        out[a : a + 500] = (q @ planes).mean(1)
+    return out
+
+
 def fig_reproduction(out_dir, label="D1M2 laser (S2P)"):
     d, c, stim, p = corrected_variants(label)
     nf, fr, vt = d["nf"], d["fr"], d["vec_trial"]
@@ -137,6 +156,8 @@ def fig_reproduction(out_dir, label="D1M2 laser (S2P)"):
     t = np.arange(1, nf + 1) / fr
     zt = d["zpos"].reshape(-1, nf)[sel]
     zt = zt - zt[:, : round(fr)].mean(1, keepdims=True)
+    zp = mean_patch_depth(SESSIONS[label][0]).reshape(-1, nf)[sel]
+    zp = zp - zp[:, : round(fr)].mean(1, keepdims=True)
     ref = trial_avg(d["regs"]["uni_raw"], nf, sel)
     jump = int(np.argmax(np.diff(zt.mean(0)[round(fr) - 1 :])) + round(fr))
     order = np.argsort(ref[:, jump - 1 : jump + 3].mean(1))
@@ -158,10 +179,12 @@ def fig_reproduction(out_dir, label="D1M2 laser (S2P)"):
         _style(ax)
         axz = fig.add_subplot(gs[0, k], sharex=ax)
         if k == 0:
-            m, s = zt.mean(0), zt.std(0) / np.sqrt(len(zt))
+            m, s = zp.mean(0), zp.std(0) / np.sqrt(len(zp))
             axz.fill_between(t, m - s, m + s, color="#b7d3f6", lw=0)
-            axz.plot(t, m, color=C_MATLAB, lw=1.5)
-            axz.set_ylabel("Δz (planes)", fontsize=8, color=MUTED)
+            axz.plot(t, m, color=C_MATLAB, lw=1.5, label="mean per-patch depth")
+            axz.plot(t, zt.mean(0), color=MUTED, lw=1.0, ls="--", label="global z-position")
+            axz.legend(frameon=False, fontsize=6.5, loc="upper right")
+            axz.set_ylabel("Δz (µm)", fontsize=8, color=MUTED)
             axz.axvline(p["stim_delay"], color=INK, ls="--", lw=0.7)
             _style(axz)
         else:

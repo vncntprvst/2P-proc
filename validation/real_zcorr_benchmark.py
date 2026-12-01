@@ -261,6 +261,9 @@ def evaluate(d, variants, seed=0, stim=4):
         for k, inj in injected.items():
             ci = (dff + inj) - fit_model(fit, dff + inj, reg, zpos, vt, nf)
             gain = trial_avg(ci - c, nf)[inj_rois]
+            # relative to the pre-stimulus baseline: a fit with a constant term (poly2) shifts
+            # every frame by the mean of the injected signal, which is not a loss of response
+            gain -= gain[:, nf_delay - 4 : nf_delay].mean(1, keepdims=True)
             truth = trial_avg(inj, nf)[inj_rois]
             r[f"inject_{k}"] = float((gain * truth).sum() / (truth**2).sum())
         results[name] = r
