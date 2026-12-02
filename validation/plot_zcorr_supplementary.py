@@ -174,8 +174,8 @@ def real_example(label, selected):
 def mean_patch_depth(exp, beta):
     """Mean over patches of the soft per-patch depth (planes = µm), as used by the auto F_anat.
 
-    The global z-position (z_correlation.npz) is the peak of the whole-frame correlation after
-    smoothing over 3 planes; on these recordings that under-reports fast stimulus-locked jumps.
+    It reports larger fast jumps than the global z-position (z_correlation.npz); which one is
+    closer to the true size is not known (see the real-data report).
     """
     from modules import compute_zcorr as cz
 
@@ -192,6 +192,8 @@ def mean_patch_depth(exp, beta):
 def panel_real_example(sf, d, corr, sel, p):
     nf, fr = d["nf"], d["fr"]
     t = np.arange(1, nf + 1) / fr - p["stim_delay"]
+    zg = d["zpos"].reshape(-1, nf)[sel]
+    zg = zg - zg[:, : round(fr * p["stim_delay"])].mean(1, keepdims=True)
     zt = d["patch_depth"].reshape(-1, nf)[sel]
     zt = zt - zt[:, : round(fr * p["stim_delay"])].mean(1, keepdims=True)
     pred = trial_avg(d["regs"]["auto_raw"], nf, sel)
@@ -232,14 +234,19 @@ def panel_real_example(sf, d, corr, sel, p):
         if k == 0:
             m, s = zt.mean(0), zt.std(0) / np.sqrt(len(zt))
             axz.fill_between(t, m - s, m + s, color="#b7d3f6", lw=0)
-            axz.plot(t, m, color="#0072B2", lw=1.2)
+            axz.plot(t, m, color="#0072B2", lw=1.2, label="mean per-patch depth")
+            axz.plot(t, zg.mean(0), color="0.4", lw=0.9, ls="--", label="global z-position")
+            z_handles = axz.get_legend_handles_labels()
             axz.axvline(0, color="k", ls="--", lw=0.6)
-            axz.set_ylabel("Δz (µm)\nmean of patches")
+            axz.set_ylabel("Δz (µm)")
             axz.tick_params(labelbottom=False)
         else:
             axz.axis("off")
             if k == 1:
                 legend_ax = axz
+            if k == 2:
+                axz.legend(*z_handles, frameon=False, fontsize=7, loc="center", title="Δz trace (top left)",
+                           title_fontsize=7)
         axz.set_title(title, fontsize=8, color=COLOR.get(name, "k") if name != "none" else "k")
     h, lab = tr_axes[0].get_legend_handles_labels()
     legend_ax.legend(h, lab, frameon=False, fontsize=7, loc="center", title="mean ΔF/F traces (bottom row)",
@@ -286,8 +293,8 @@ def main():
     plt.rcParams.update({"font.size": 7.5, "axes.spines.top": False, "axes.spines.right": False})
     fig = plt.figure(figsize=(10, 12), layout="constrained")
     sf_a, sf_b1, sf_b2 = fig.subfigures(3, 1, height_ratios=[1, 1.85, 0.75])
-    sf_a.suptitle("a  Synthetic recordings with known ground truth (built from the z-stack and the "
-                  "per-patch depth motion of D1M2 08292026 run1)", x=0.01, ha="left", fontsize=9,
+    sf_a.suptitle("a  Synthetic recordings with known ground truth (z-stack, depth motion, brightness, "
+                  "noise and mean image from D1M2 08292026 run1)", x=0.01, ha="left", fontsize=9,
                   fontweight="bold")
     ax1, ax2 = sf_a.subplots(1, 2)
     panel_time(ax1, args.example_run)

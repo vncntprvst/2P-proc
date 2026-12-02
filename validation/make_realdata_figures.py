@@ -133,8 +133,8 @@ def corrected_variants(label):
 def mean_patch_depth(exp, beta=200.0):
     """Mean over patches of the soft per-patch depth (planes = µm), ±8 planes, σ = 1.
 
-    The global z-position (z_correlation.npz) is the peak of the whole-frame correlation after
-    smoothing over 3 planes; on these recordings it under-reports fast stimulus-locked jumps.
+    It reports larger fast jumps than the global z-position (z_correlation.npz); which one is
+    closer to the true size is not known (see the real-data report, section 6).
     """
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from modules import compute_zcorr as cz
