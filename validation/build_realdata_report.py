@@ -187,8 +187,8 @@ def build():
 
 <h2>Summary</h2>
 <div class="keys">
-  <div class="key"><b>The artifact is z-motion</b><span>After 67.5 mJ laser stimuli the brain moves ~3 µm at 1.45 s
-  (mean per-patch depth, trial average) and again at ~2.4 s. Each ROI's spurious excitation or suppression has the sign and size predicted by
+  <div class="key"><b>The artifact is z-motion</b><span>After 67.5 mJ laser stimuli the brain moves axially at 1.45 s
+  and again at ~2.4 s (trial-averaged peak 1.6–3 µm, depending on the depth estimator; see section 6). Each ROI's spurious excitation or suppression has the sign and size predicted by
   F_anat (r = 0.58 across ROIs).</span></div>
   <div class="key"><b>Non-rigid F_anat works; rigid does not</b><span>The MATLAB non-rigid subtraction removes most
   of the artifact in every session. A global zpos regression leaves most of the artifact.</span></div>
@@ -203,8 +203,8 @@ def build():
 removes 15–18% of real signal. That came from an error in the injected-signal metric, which did not subtract the
 pre-stimulus baseline: the regression's constant term shifts every frame by the same small amount, and this was
 counted as lost signal. Measured from baseline, the regression keeps 95–101% of the injected signal, like the F_anat
-methods. Its problem is the artifact it leaves. The tables and figures below are recomputed. Section 6 also adds a
-new finding: the global z-position under-reports fast stimulus-locked jumps.</p>
+methods. Its problem is the artifact it leaves. The tables and figures below are recomputed. Section 6 also notes that
+the depth estimators disagree on the size of fast jumps, and that this size is not known.</p>
 
 <h2>1 · Reproducing the example figures</h2>
 <p>The MATLAB analysis (<code>analyze_2p_with_Beh_func.m</code>, steps 1–6 and 11–12, 'F' / 'raw' path) is ported in
@@ -231,8 +231,8 @@ averages. All metrics below are built around the trial structure.</p>
 <h2>2 · Mechanism</h2>
 <figure><div class="plate">{img('fig_reproduction.png', 'Trial-averaged zpos and heatmaps')}</div>
 <figcaption>D1M2 run1, 67.5 mJ, same ROI order in all panels (sorted by the F_anat prediction). Top: the
-trial-averaged depth jumps ~3 µm 0.45 s after laser onset (mean per-patch depth, solid; the global
-z-position, dashed, shows only ~1.6 µm, see section 6). The F_anat prediction (right) reproduces the
+trial-averaged depth jumps 0.45 s after laser onset: ~3 µm as the mean per-patch depth (solid), ~1.6 µm as the
+global z-position (dashed). Which is closer to the true size is not known (section 6). The F_anat prediction (right) reproduces the
 band and its per-ROI sign: ROIs whose anatomy dims when the focal plane moves are "suppressed", those that brighten
 are "excited".</figcaption></figure>
 <figure><div class="plate">{img('fig_mechanism.png', 'Per-ROI deflection vs F_anat prediction')}</div>
@@ -305,14 +305,17 @@ the injection test is the check that real responses survive.</p>
   mcorr_movie.tiff). The comparison is unaffected; absolute ΔF/F values depend on this choice.</li>
   <li><b>R² rejection.</b> MATLAB rejects ROIs whose z-model explains R² &gt; 0.25. A better z-model raises R², so the
   rejection removes more ROIs (668 → 631 on D1M2 run1). It may be better to judge ROIs on the corrected trace.</li>
-  <li><b>The global z-position under-reports fast jumps.</b> <code>compute_zcorrel</code> takes the peak of
-  the whole-frame correlation with the z-stack after smoothing it over 3 planes. On D1M2 run1 that profile is almost
-  flat (six planes within 0.005 of the peak), so the smoothed peak barely follows a fast 1–3 µm jump. The
-  trial-averaged jump is 0.87 µm with the pipeline zpos, 1.44 µm from the same profile without the smoothing, and
-  1.47 µm as the mean per-patch depth (all trials, z-jump window). Slow drift is tracked correctly by all three
-  (slope ≈ 1). The global zpos regression with the unsmoothed z-position removes more of the artifact on D1M2 run1
-  (trial z-dependence +0.52 → +0.24) but still far less than non-rigid F_anat. The pipeline zpos is unchanged
-  because MATLAB reads it; per-patch depth search windows (±5 or ±8 planes) easily cover the lag.</li>
+  <li><b>Depth estimators disagree on the size of fast jumps.</b> <code>compute_zcorrel</code> takes the peak
+  of the whole-frame correlation with the z-stack after smoothing it over 3 planes. On D1M2 run1 that correlation
+  profile is almost flat (six planes within 0.005 of the peak). The trial-averaged jump (all trials, z-jump
+  window) is 0.87 µm with the pipeline zpos, 1.44 µm from the same profile without the smoothing, and 1.47 µm as
+  the mean per-patch depth; slow drift agrees between all three (slope ≈ 1). Which one is right is not known. In
+  synthetic recordings with known depth, all three are accurate when the movie correlates with the z-stack more
+  strongly than the real one does; when the real mean-image structure that the z-stack does not explain is added,
+  so that the profile is as flat as the real one, all three over-report the jump (true 1.10 µm; 1.27, 1.47 and
+  1.27 µm). The jump sizes quoted in this report are therefore uncertain. Non-rigid F_anat correction does not
+  depend on this: the per-ROI fit sets the scale. The global zpos regression with the unsmoothed z-position removes
+  more of the artifact on D1M2 run1 (trial z-dependence +0.52 → +0.24), still far less than non-rigid F_anat.</li>
   <li><b>Injected-signal metric</b> (fixed 1 December 2026): see the note at the top.</li>
   <li><b>zstack_shifted.tif</b> is written into the raw ZSeries folder; in production that is the source data
   directory.</li>
