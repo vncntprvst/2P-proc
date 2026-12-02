@@ -28,6 +28,7 @@ export LOKY_MAX_CPU_COUNT=$SLURM_CPUS_PER_TASK
 mkdir -p "$OUT"
 echo "Node $(hostname), task $SLURM_ARRAY_TASK_ID: $NAME $ARGS"
 cd "$REPO/validation"
-pixi run -q python -u synthetic_groundtruth_benchmark.py run --zstack "$ZSTACK" --maps "$MAPS" \
+# --as-is: no environment update at job start (parallel tasks would race on it)
+pixi run --as-is -q python -u synthetic_groundtruth_benchmark.py run --zstack "$ZSTACK" --maps "$MAPS" \
     --out "$OUT/$NAME" --noise-model "$IN/noise_model.json" \
     --static-residual "$IN/static_residual.npz" $ARGS
