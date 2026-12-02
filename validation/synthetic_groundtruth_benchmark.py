@@ -7,7 +7,9 @@ spontaneous jumps and trial-to-trial variability. Somata found in the z-stack ge
 GCaMP activity (responders whose responses overlap the z-jump, suppressed cells, spontaneous
 events), attenuated by defocus. With --noise-model, the movie has the real movie's brightness
 (the z-stack is recorded brighter) and its noise: the variance-mean relation of the registered
-movie and the correlation of the noise between neighbouring pixels.
+movie and the correlation of the noise between neighbouring pixels. With --static-residual, every
+frame also gets the part of the real mean image that the z-stack does not explain, so the movie
+correlates with the z-stack as weakly as the real one.
 
 The pipeline's own functions then estimate the z-position (compute_zcorrel), the per-patch
 depth profiles (patch_depth_profiles), the depth weights (select_patch_depths) and the per-ROI
@@ -47,6 +49,9 @@ Usage
     # brightness and noise of the real movie, for run --noise-model
     python validation/synthetic_groundtruth_benchmark.py noise-model <real export> --zstack <ZSeries dir> \
         --maps maps.npz --out noise_model.json
+    # real mean-image structure that the z-stack does not explain, for run --static-residual
+    python validation/synthetic_groundtruth_benchmark.py static-residual <real export> \
+        --zstack <ZSeries dir> --maps maps.npz --out static_residual.npz
     # pool recordings by scenario (mean, SD, range over seeds; paired method differences)
     python validation/synthetic_groundtruth_benchmark.py aggregate DIR [DIR ...] --out aggregate
     # size of the z-artifact per ROI, real recording vs synthetic ones
@@ -336,7 +341,7 @@ def make_activity(n, n_trials, levels, rng):
 
 
 def render(V, Vc, motion, cells, footprints, act_dff, rois, lims, ds, rng, mmap_path, nm,
-           chunk=400):
+           chunk=400, static=None):
     """Render the movie; returns the movie (T, H, W), ROI traces, ground-truth parts and the
     true depth averaged over each patch (T, P). V is the truth volume at the movie's brightness,
     nm the noise model."""
@@ -362,6 +367,8 @@ def render(V, Vc, motion, cells, footprints, act_dff, rois, lims, ds, rng, mmap_
         for j, t in enumerate(range(s, e)):
             zf[j] = z_field(motion, t, H, W, nz)
             anat[j] = sample_volume(V, zf[j])
+            if static is not None:  # structure of the real movie that is not in the z-stack
+                anat[j] += static
         # activity: in-focus ΔF/F x soma brightness x axial gain at the cell's local depth
         zc = zf[:, cells[:, 1], cells[:, 2]]  # (n, n_cells)
         axial = np.exp(-0.5 * ((zc - cells[None, :, 0]) / 3.0) ** 2)
@@ -592,9 +599,19 @@ def run(args):
     stride = round(36 / ds)
     lims = cz.patch_grid(H, W, [patch, patch], [stride, stride])
 
+    static = None
+    if args.static_residual:
+        static = np.load(args.static_residual)["residual"].astype(np.float32)
+        if ds > 1:
+            from skimage.transform import downscale_local_mean
+
+            static = downscale_local_mean(static, (ds, ds))[:H, :W].astype(np.float32)
+        assert static.shape == (H, W), (static.shape, (H, W))
+        print(f"static residual added to every frame: SD {static.std():.1f}", flush=True)
+
     mmap = work / f"Yr_d1_{H}_d2_{W}_d3_1_order_F_frames_{n_trials * NF}_.mmap"
     movie, tr, zt_patch = render(Vm, Zplanes, motion, cells, footprints, act_dff, rois, lims, ds,
-                                 rng, mmap, nm)
+                                 rng, mmap, nm, static=static)
     del Vm
     print(f"render done {time.time() - t0:.0f} s", flush=True)
 
@@ -808,18 +825,16 @@ def compare_real(real_export, synthetic_dirs, out, real_f=None):
     Path(out).write_text(json.dumps(res, indent=1))
     np.savez(Path(out).with_suffix(".npz"), **sizes)
 
-def measure_noise_model(export, zstack, maps_file, out, t0=3000, n=600):
-    """Brightness and noise of a real registered movie, for `run --noise-model`:
-    movie = movie_scale * z-stack + movie_offset (z-stack at the focal depth of the motion maps,
-    fit on the Suite2p mean image); per-pixel frame-to-frame variance = gain * (mean - offset);
-    neighbour correlations of that noise along (corr_x) and between (corr_y) lines."""
+def align_stack_to_meanimg(export, zstack, maps_file, b=40):
+    """Suite2p mean image of a real recording against the z-stack at the focal depth of the
+    motion maps: orientation (as is / flipped), shift, and the brightness relation
+    mean image = scale * z-stack + offset (fit on lightly smoothed images, border b px excluded)."""
+    from scipy.ndimage import shift as nd_shift
     from skimage.registration import phase_cross_correlation
 
     from tests.benchmarks.bruker_io import load_bruker_zstack
 
-    plane = export / "suite2p" / "plane0"
-    ops = np.load(plane / "ops.npy", allow_pickle=True).item()
-    Ly, Lx = ops["Ly"], ops["Lx"]
+    ops = np.load(export / "suite2p" / "plane0" / "ops.npy", allow_pickle=True).item()
     M = ops["meanImg"].astype(np.float32)
     Z, _ = load_bruker_zstack(zstack, channel=2, downsample=1)
     V = gaussian_filter(Z.astype(np.float32), (0.5, 1.0, 1.0))
@@ -827,18 +842,57 @@ def measure_noise_model(export, zstack, maps_file, out, t0=3000, n=600):
     focal = float(maps["z_mean"]) + patch_map_to_pixels(maps["offset"], maps["centers"],
                                                         maps["shape"], V.shape[1:])
     img = sample_volume(V, np.clip(focal, 0, V.shape[0] - 1.001))
-    from scipy.ndimage import shift as nd_shift
-
-    b = 40
     best = None
     for name, cand in (("as is", img), ("flipped", img[::-1])):
         sh = phase_cross_correlation(M, cand, upsample_factor=4)[0]
         c = nd_shift(cand, sh, order=1)[b:-b, b:-b]
         r = np.corrcoef(gaussian_filter(M, 1)[b:-b, b:-b].ravel(), gaussian_filter(c, 1).ravel())[0, 1]
         if best is None or r > best[0]:
-            best = (r, name, c)
-    r_img, orient, c = best
-    scale, offset_m = np.polyfit(gaussian_filter(c, 1).ravel(), gaussian_filter(M, 1)[b:-b, b:-b].ravel(), 1)
+            best = (r, name, c, sh)
+    r_img, orient, c, sh = best
+    scale, offset = np.polyfit(gaussian_filter(c, 1).ravel(), gaussian_filter(M, 1)[b:-b, b:-b].ravel(), 1)
+    return dict(M=M, img=img, ops=ops, r=float(r_img), orient=orient, shift=sh, scale=float(scale),
+                offset=float(offset), border=b)
+
+
+def measure_static_residual(export, zstack, maps_file, out):
+    """The part of the real mean image that the z-stack does not explain, in z-stack coordinates,
+    for `run --static-residual`: residual = mean image - (scale * z-stack + offset).
+
+    The real movie contains structure that is not in the z-stack (r = 0.945 between the two on
+    D1M2 run1). Without it the synthetic movie correlates better with the z-stack and its
+    correlation profile over depth is sharper than in the real recording, which changes how the
+    global z-position follows fast jumps. Added to every synthetic frame, it is fixed in time."""
+    from scipy.ndimage import shift as nd_shift
+
+    a = align_stack_to_meanimg(export, zstack, maps_file)
+    b = a["border"]
+    ones = np.ones_like(a["M"])
+    Mc = nd_shift(a["M"], -a["shift"], order=1)  # mean image moved onto the (oriented) stack
+    valid = nd_shift(ones, -a["shift"], order=0) > 0.5
+    if a["orient"] == "flipped":
+        Mc, valid = Mc[::-1], valid[::-1]
+    res = Mc - (a["scale"] * a["img"] + a["offset"])
+    valid[:b], valid[-b:], valid[:, :b], valid[:, -b:] = False, False, False, False
+    res = np.where(valid, res, 0).astype(np.float32)
+    pred = a["scale"] * a["img"][valid]
+    info = dict(residual_sd=float(res[valid].std()), stack_part_sd=float(pred.std()),
+                residual_var_fraction=float(res[valid].var() / (res[valid].var() + pred.var())),
+                r_meanimg_vs_zstack=a["r"], orientation=a["orient"], shift=[float(x) for x in a["shift"]],
+                scale=a["scale"], offset=a["offset"], border=b)
+    np.savez_compressed(out, residual=res, valid=valid, info=json.dumps(info))
+    print(json.dumps(info, indent=1))
+
+
+def measure_noise_model(export, zstack, maps_file, out, t0=3000, n=600):
+    """Brightness and noise of a real registered movie, for `run --noise-model`:
+    movie = movie_scale * z-stack + movie_offset (z-stack at the focal depth of the motion maps,
+    fit on the Suite2p mean image); per-pixel frame-to-frame variance = gain * (mean - offset);
+    neighbour correlations of that noise along (corr_x) and between (corr_y) lines."""
+    a = align_stack_to_meanimg(export, zstack, maps_file)
+    plane = export / "suite2p" / "plane0"
+    Ly, Lx = a["ops"]["Ly"], a["ops"]["Lx"]
+    scale, offset_m, r_img, orient = a["scale"], a["offset"], a["r"], a["orient"]
     mov = np.memmap(plane / "data.bin", dtype=np.int16, mode="r").reshape(-1, Ly, Lx)
     Y = np.asarray(mov[t0 : t0 + n]).astype(np.float32)
     D = np.diff(Y, axis=0) / np.sqrt(2)
@@ -958,6 +1012,11 @@ def main():
     nmp.add_argument("--zstack", type=Path, required=True)
     nmp.add_argument("--maps", type=Path, required=True)
     nmp.add_argument("--out", type=Path, required=True)
+    sr = sub.add_parser("static-residual")
+    sr.add_argument("real_export", type=Path)
+    sr.add_argument("--zstack", type=Path, required=True)
+    sr.add_argument("--maps", type=Path, required=True)
+    sr.add_argument("--out", type=Path, required=True, help="output .npz")
     a = sub.add_parser("aggregate")
     a.add_argument("runs", type=Path, nargs="+", help="run folders (each with summary.json)")
     a.add_argument("--out", type=Path, required=True, help="output stem (.json and .csv written)")
@@ -987,6 +1046,9 @@ def main():
     r.add_argument("--nr-sd", type=float, default=1.0, help="per-frame non-rigid depth noise (planes)")
     r.add_argument("--noise-model", type=Path, default=None,
                    help="JSON from `noise-model` (default: the first runs' model)")
+    r.add_argument("--static-residual", type=Path, default=None,
+                   help="npz from static-residual: real mean-image structure not in the z-stack, "
+                        "added to every frame")
     r.add_argument("--check-pipeline", action="store_true")
     r.add_argument("--keep-work", action="store_true")
     args = ap.parse_args()
@@ -994,6 +1056,8 @@ def main():
         derive_maps(args.profiles, args.out)
     elif args.cmd == "noise-model":
         measure_noise_model(args.real_export, args.zstack, args.maps, args.out)
+    elif args.cmd == "static-residual":
+        measure_static_residual(args.real_export, args.zstack, args.maps, args.out)
     elif args.cmd == "aggregate":
         aggregate(args.runs, args.out)
     elif args.cmd == "compare-real":
