@@ -74,4 +74,5 @@ tests/benchmarks/
 
 # SLURM logs of validation jobs
 validation/**/slurm_logs/
+/slurm_logs/
 
