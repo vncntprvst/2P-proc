@@ -19,13 +19,20 @@ FIG = HERE / "report" / "realdata"
 A = Path("/home/wanglab/data/2P/Analysis_2P")
 SOFT = "soft_b200_w8_g1"
 
-SESSIONS = [  # label, export, stimulus, backend, protocol note
-    ("D1M2 run1", "Scnn1aAi14_D1M2/08292026/run1", "laser 22.5–90 mJ", "Suite2p", "100 trials, 20 Hz"),
-    ("D1M2 run1", "Scnn1aAi14_D1M2/08292026/run1_cnmf", "laser 22.5–90 mJ", "CNMF", "100 trials, 20 Hz"),
-    ("D1M2 run2", "Scnn1aAi14_D1M2/08292026/run2", "700 ms mechanical (vF)", "Suite2p", "30 trials, 20 Hz"),
-    ("B1M0 run1", "Scnn1aAi14_B1M0/04182024/run1", "laser 22.5–52.5 mJ", "Suite2p", "100 trials, 20 Hz"),
-    ("B2M0 run3", "Scnn1aAi14_B2M0/04192024/run3", "laser 22.5–52.5 mJ", "Suite2p", "100 trials, 20 Hz"),
-    ("A2M0 run1", "Scnn1aAi14_A2M0/12152023/run1", "laser 22.5–52.5 mJ", "Suite2p", "100 trials, 15 Hz, 512 px"),
+MD0 = "/mnt/md0/data/2P/Analysis_2P"  # von Frey runs that did not fit on the SSD
+SESSIONS = [  # label, exports (a row with several runs shows their mean), stimulus, backend, note
+    ("D1M2 run1", ["Scnn1aAi14_D1M2/08292026/run1"], "laser 22.5–90 mJ", "Suite2p", "100 trials, 20 Hz"),
+    ("D1M2 run1", ["Scnn1aAi14_D1M2/08292026/run1_cnmf"], "laser 22.5–90 mJ", "CNMF", "100 trials, 20 Hz"),
+    ("B1M0 run1", ["Scnn1aAi14_B1M0/04182024/run1"], "laser 22.5–52.5 mJ", "Suite2p", "100 trials, 20 Hz"),
+    ("B2M0 run3", ["Scnn1aAi14_B2M0/04192024/run3"], "laser 22.5–52.5 mJ", "Suite2p", "100 trials, 20 Hz"),
+    ("A2M0 run1", ["Scnn1aAi14_A2M0/12152023/run1"], "laser 22.5–52.5 mJ", "Suite2p", "100 trials, 15 Hz, 512 px"),
+    ("D1M2 run2", ["Scnn1aAi14_D1M2/08292026/run2"], "von Frey 700 ms", "Suite2p", "30 trials, 20 Hz"),
+    ("B1M0 runs 2–6", ["Scnn1aAi14_B1M0/04182024/run2"]
+     + [f"{MD0}/Scnn1aAi14_B1M0/04182024/run{r}" for r in range(3, 7)],
+     "von Frey 700 ms", "Suite2p", "5 runs × 20 trials, 20 Hz"),
+    ("B2M0 runs 4–9", ["Scnn1aAi14_B2M0/04192024/run4"]
+     + [f"{MD0}/Scnn1aAi14_B2M0/04192024/run{r}" for r in range(5, 10)],
+     "von Frey 700 ms", "Suite2p", "6 runs × 20 trials, 20 Hz"),
 ]
 COLS = [  # label, file tag, variant
     ("none", "", "none"),
@@ -54,24 +61,29 @@ def fmt(v, best=None):
 
 def session_table(metric, ideal):
     rows = []
-    for label, exp, stim, backend, note in SESSIONS:
-        meta = bench(exp)["meta"]
+    for label, exps, stim, backend, note in SESSIONS:
+        metas = [bench(e)["meta"] for e in exps]
+        jt = sorted(m["jump_time_s"] for m in metas)
+        jump = f"{jt[0]:.2f} s" if len(jt) == 1 else f"{jt[0]:.2f}–{jt[-1]:.2f} s"
+        n_roi = f"{metas[0]['n_roi']} ROIs" if len(metas) == 1 else \
+            f"{sum(m['n_roi'] for m in metas) / len(metas):.0f} ROIs per run, mean of {len(metas)} runs"
         cells = []
         for _, tag, var in COLS:
-            v = bench(exp, tag)["results"][var][metric]
+            v = sum(bench(e, tag)["results"][var][metric] for e in exps) / len(exps)
             dist = abs(v - ideal)
             cls = "good" if dist < 0.05 else ("mid" if dist < 0.12 else "bad")
             cells.append(f'<td class="num {cls}">{fmt(v, ideal)}</td>')
         rows.append(
-            f"<tr><th scope='row'>{label}<span class='sub'>{backend} · {stim} · "
-            f"z-jump {meta['jump_time_s']:.2f} s · {meta['n_roi']} ROIs</span></th>{''.join(cells)}</tr>"
+            f"<tr><th scope='row'>{label}<span class='sub'>{backend} · {stim} · {note} · "
+            f"z-jump {jump} · {n_roi}</span></th>{''.join(cells)}</tr>"
         )
     head = "".join(f"<th scope='col'>{c[0]}</th>" for c in COLS)
     return f"<div class='tablewrap'><table><thead><tr><th></th>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
 
 
 def grid_table():
-    r = {**bench(SESSIONS[0][1], "grids")["results"], **bench(SESSIONS[0][1], "grids2")["results"]}
+    d1 = SESSIONS[0][1][0]
+    r = {**bench(d1, "grids")["results"], **bench(d1, "grids2")["results"]}
     grids = [("s24_o12", "36 px", 24), ("s36_o12", "48 px", 36), ("s30_o30", "60 px", 30),
              ("s24_o36", "60 px", 24), ("s36_o24", "60 px (production)", 36), ("s48_o24", "72 px", 48),
              ("s48_o36", "84 px", 48), ("s72_o36", "108 px", 72)]
@@ -93,13 +105,14 @@ def detection_table():
     names = [("none", "none"), ("rigid zpos", "rigid zpos"), ("MATLAB reference", "MATLAB (uni_mm3:ols)"),
              ("no movmean", "uni_raw:ols"), ("soft depth", f"soft ({SOFT}):ols")]
     rows = []
-    for label, exp, _, backend, _ in SESSIONS:
-        f = A / exp / "benchmark" / "response_detection.json"
-        if not f.exists():
+    for label, exps, _, backend, _ in SESSIONS:  # counts summed over a row's runs
+        files = [A / e / "benchmark" / "response_detection.json" for e in exps]
+        ds = [json.loads(f.read_text()) for f in files if f.exists()]
+        if not ds:
             continue
-        d = json.loads(f.read_text())
+        w = "z-jump window 1.35-1.6 s"
         cells = "".join(
-            f"<td class='num'>{d[k]['z-jump window 1.35-1.6 s'][0]} / {d[k]['z-jump window 1.35-1.6 s'][1]}</td>"
+            f"<td class='num'>{sum(d[k][w][0] for d in ds)} / {sum(d[k][w][1] for d in ds)}</td>"
             for _, k in names)
         rows.append(f"<tr><th scope='row'>{label}<span class='sub'>{backend}</span></th>{cells}</tr>")
     head = "".join(f"<th>{n[0]}</th>" for n in names)
@@ -171,7 +184,7 @@ tr.prod th, tr.prod td { font-weight: 700; }
 
 
 def build():
-    d1 = SESSIONS[0][1]
+    d1 = SESSIONS[0][1][0]
     r1 = {**bench(d1)["results"], **bench(d1, "soft")["results"]}
     zdep = lambda v: fmt(r1[v]["trial_zdep"], 0)  # noqa: E731
     body = f"""
@@ -181,8 +194,9 @@ def build():
   <p class="lede">The stimulus-locked artifact in Scnn1aAi14_D1M2 / 08292026 / run1 is reproduced in Python,
   explained as axial brain motion, and used to benchmark how the F_anat movie should be built and applied.
   Results replicate across four mice, both extraction backends and two stimulus types.</p>
-  <p class="meta">Written for the Wang lab 2P group (Vincent, Manuel). Data: D1M2 run1/run2, B1M0 04182024 run1,
-  B2M0 04192024 run3, A2M0 12152023 run1. Env: validation/pixi.toml (CaImAn 1.12.2, Suite2p 0.14.0).</p>
+  <p class="meta">Written for the Wang lab 2P group (Vincent, Manuel). Data, laser: D1M2 08292026 run1, B1M0 04182024 run1,
+  B2M0 04192024 run3, A2M0 12152023 run1; von Frey: D1M2 08292026 run2, B1M0 04182024 runs 2–6,
+  B2M0 04192024 runs 4–9. Env: validation/pixi.toml (CaImAn 1.12.2, Suite2p 0.14.0).</p>
 </header>
 
 <h2>Summary</h2>
@@ -191,13 +205,24 @@ def build():
   and again at ~2.4 s (trial-averaged peak 1.6–3 µm, depending on the depth estimator; see section 6). Each ROI's spurious excitation or suppression has the sign and size predicted by
   F_anat (r = 0.58 across ROIs).</span></div>
   <div class="key"><b>Non-rigid F_anat works; rigid does not</b><span>The MATLAB non-rigid subtraction removes most
-  of the artifact in every session. A global zpos regression leaves most of the artifact.</span></div>
+  of the artifact in every session. A global zpos regression leaves most of the artifact after laser stimuli
+  and 40–70% of it after von Frey stimuli, where it can also remove up to a quarter of a response that follows
+  the z-motion.</span></div>
   <div class="key"><b>Per-patch, per-frame depth is essential</b><span>Using one depth for the whole field, or a fixed
   per-patch tilt, leaves the artifact almost intact. Smoothing patch depths over time or space also hurts.</span></div>
   <div class="key"><b>Two refinements help strong cases</b><span>Skipping the 3-frame movmean of F_anat and assigning
   soft (sub-plane) depths remove the residual left on D1M2 run1 (trial z-dependence
   {zdep('uni_mm3:ols')} → {zdep(SOFT + '_raw:ols')}). On weaker artifacts all F_anat methods already reach ~0.</span></div>
 </div>
+
+<p class="callout"><b>Updated 3 December 2026.</b> Two changes. First, the benchmark located the z-jump as the
+largest <i>upward</i> step of the trial-averaged z-position. In recordings where depth drops at the stimulus, that
+step was the return towards baseline, not the jump. The z-jump is now the steepest step in the direction of the
+largest deviation from baseline, up to that deviation (section 3). D1M2 run1 is unchanged; on the other sessions
+the values move by a few hundredths and the conclusions hold. Second, von Frey recordings were added: the 5 runs
+of B1M0 04182024 and the 6 runs of B2M0 04192024, recorded on the same day, field of view and z-stack as the
+laser sessions. Each run (20 trials) was processed separately; the tables show the mean over runs. With these,
+the global zpos regression keeps 74–100% of the injected signal on single von Frey runs.</p>
 
 <p class="callout"><b>Corrected 1 December 2026.</b> Earlier versions said that the global zpos regression
 removes 15–18% of real signal. That came from an error in the injected-signal metric, which did not subtract the
@@ -245,9 +270,14 @@ zero on the y-axis are genuine responders, and they are kept.</figcaption></figu
 variants are compared on one fixed ROI set per session (ROIs kept without z-correction), so the R² rejection cannot
 favour any of them.</p>
 <ul>
+  <li><b>The z-jump.</b> The trial-averaged z-position is compared with its pre-stimulus baseline; its largest
+  deviation after the stimulus sets the direction (depth rises at the stimulus in some recordings and drops in
+  others). The z-jump frame is the steepest step in that direction between stimulus onset and that deviation.</li>
   <li><b>Held-out trial-wise z-dependence</b> (main metric). The z-model is fitted on even trials only. On odd
   trials, after removing per-stimulus means, the dff step at the z-jump frame is correlated across trials with the
-  F_anat step, for the 25% most z-loaded ROIs. 0 means no z left; negative means overcorrection.</li>
+  F_anat step, for the 25% most z-loaded ROIs. 0 means no z left; negative means overcorrection, or that the
+  correction is built from almost the same depth estimate as the F_anat step it is compared with (see the
+  supplementary-figure analysis: on synthetic recordings this measure cannot rank good corrections).</li>
   <li><b>z-locked residual.</b> Across-ROI correlation between the trial-averaged residual and the F_anat prediction
   in the z-jump window.</li>
   <li><b>Injected signal kept</b> (ground truth). Synthetic GCaMP responses (3 SD, τ = 0.3 s) are added to 30% of
@@ -264,7 +294,16 @@ favour any of them.</p>
 <h3>Injected z-coupled signal kept (1 is ideal)</h3>
 {session_table('inject_coupled', 1)}
 <p>Cell shading: within 0.05 of ideal, within 0.12, or further. "F_anat, one depth" uses the z-stack plane at zpos
-for every patch. "Soft depth" is β = 200, ±8 planes, σ = 1, fitted by OLS without movmean.</p>
+for every patch. "Soft depth" is β = 200, ±8 planes, σ = 1, fitted by OLS without movmean. Rows with several runs
+show the mean over runs; each run has its own ROIs and its own fit.</p>
+<p>The von Frey artifacts are weaker than the laser ones (trial z-dependence 0.10–0.16 uncorrected, against
+0.22–0.59). On B1M0 von Frey, depth rises at the stimulus in some runs and drops in others; in two runs with large
+upward jumps (2.4–2.6 µm) the global zpos regression keeps only 74% and 77% of the injected signal, against 90% and
+97% for soft depth. On B2M0 von Frey, depth drops at the touch in every run (0.7–2.3 µm in the trial average). There
+nearly every F_anat variant gives negative trial z-dependence (all but 4–7 of 62 per run; soft depth −0.08 to
+−0.19) while keeping 94–100% of the injected signal, so the negative values do not show that real responses are
+removed. Why this recording gives negative values is not known: its trial-to-trial variation of the z-step is
+similar to that of B1M0 runs whose values are near 0.</p>
 <figure><div class="plate">{img('fig_methods.png', 'Fitting methods across sessions')}</div>
 <figcaption>Fitting variants applied to the production F_anat. Dropping the movmean and lagged regressors reduce
 the residual on the strong-artifact sessions. Robust (Huber) slopes and fits on trial residuals keep slightly more
@@ -286,7 +325,8 @@ about a third at 2.2× the compute; with soft depth the grid density stops matte
 
 <h2>5 · What changes for the biology</h2>
 <p>Significantly excited / suppressed ROIs in the z-jump window (1.35–1.6 s vs the last 0.5 s of baseline,
-Wilcoxon over trials of the strongest stimulus, Bonferroni p &lt; 0.01):</p>
+Wilcoxon over trials of the strongest stimulus, Bonferroni p &lt; 0.01; rows with several runs: summed over
+runs):</p>
 {detection_table()}
 <p>Without correction, D1M2 run1 shows 11 (Suite2p) or 6 (CNMF) significantly "suppressed" cells at the z-jump; all
 F_anat corrections remove them. Counts in the late window (2–3 s) barely change. These counts have no ground truth;
@@ -317,6 +357,11 @@ the injection test is the check that real responses survive.</p>
   depend on this: the per-ROI fit sets the scale. The global zpos regression with the unsmoothed z-position removes
   more of the artifact on D1M2 run1 (trial z-dependence +0.52 → +0.24), still far less than non-rigid F_anat.</li>
   <li><b>Injected-signal metric</b> (fixed 1 December 2026): see the note at the top.</li>
+  <li><b>z-jump frame</b> (fixed 3 December 2026). The largest upward step of the trial-averaged z-position was
+  used as the z-jump. On B1M0, B2M0 and A2M0 laser and on D1M2 run2, depth drops at the stimulus, so the window was
+  placed on the return towards baseline (for example 2.35 s instead of 1.35 s on B2M0). The injected signal was
+  also scaled by each trial's upward step only. Both now follow the direction of the jump. The results before the
+  fix are kept in <code>benchmark/pre_jump_fix/</code> of each export.</li>
   <li><b>zstack_shifted.tif</b> is written into the raw ZSeries folder; in production that is the source data
   directory.</li>
 </ul>
@@ -346,8 +391,9 @@ the injection test is the check that real responses survive.</p>
   <li><b>Soft depth, with an auto mode.</b> <code>roi_correction.depth_mode = "auto"</code> builds the per-ROI F_anat
   traces for argmax and soft depth (β = 400, 200, 100) from <code>patch_depth_profiles.npz</code>, and keeps
   the rule that best predicts held-out fluorescence steps at z-events (cross-validated over time blocks, on the
-  z-loaded ROIs; soft must beat argmax with p &lt; 0.01). It needs no trial structure. On all six sessions it
-  selects soft depth, with p &lt; 1e-5 in every one: as a predictive model of z-artifacts, soft depth is better
+  z-loaded ROIs; soft must beat argmax with p &lt; 0.01). It needs no trial structure. On all 17 recordings (the
+  six laser and von Frey sessions, and the 11 von Frey runs of B1M0 and B2M0) it selects soft depth (β = 100, or
+  200 on four), with p &lt; 1e-7 in every one: as a predictive model of z-artifacts, soft depth is better
   even where the trial metrics could not tell the methods apart. The small negative trial z-dependence of soft
   depth on weak sessions (−0.03) is measured against argmax-based z-steps, so it does not by itself show
   overcorrection. MATLAB uses the pipeline's <code>F_cell_anat_rois.mat</code> (Suite2p, iscell rows) when
@@ -375,7 +421,8 @@ Fortran order, now fixed.</p>
 <p class="meta">cd validation &amp;&amp; ./run_session_benchmark.sh configs/config_&lt;session&gt;_local.json
 configs/params_&lt;session&gt;.json &lt;stim&gt;<br>pixi run python make_realdata_figures.py --out report/realdata
 <br>pixi run python build_realdata_report.py<br>Exports: /home/wanglab/data/2P/Analysis_2P/&lt;mouse&gt;/&lt;date&gt;/&lt;run&gt;/
-(benchmark/, stim_resp/, fanat_variants/)</p>
+(benchmark/, stim_resp/, fanat_variants/); B1M0 von Frey runs 3–6 and B2M0 runs 5–9 under
+/mnt/md0/data/2P/Analysis_2P/.</p>
 """
     return f"""<title>Non-rigid z-correction on real recordings</title>
 <meta name="claude:viewport-fit-sides" content="cover">
