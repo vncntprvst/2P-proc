@@ -213,11 +213,12 @@ def load_inputs(exp, p, fz_variants):
                 baseline=baseline, keep=keep)
 
 
-def evaluate(d, variants, seed=0, stim=4):
+def evaluate(d, variants, seed=0, stim=4, ref="uni_mm3"):
+    """Metrics per variant. ``ref``: regressor used as the estimated artifact (reference)."""
     dff, regs, zpos, vt, nf, fr = d["dff"], d["regs"], d["zpos"], d["vec_trial"], d["nf"], d["fr"]
     n_roi, n_trial = len(dff), len(vt)
     nf_delay = round(fr * DEFAULT_PARAMS["stim_delay"])
-    ref = regs["uni_mm3"]
+    ref = regs[ref]
 
     zt = zpos.reshape(-1, nf)
     zt = zt - zt[:, :nf_delay].mean(1, keepdims=True)
