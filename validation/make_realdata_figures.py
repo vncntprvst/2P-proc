@@ -36,6 +36,33 @@ SESSIONS = {  # label: (export dir, params json or None, stim)
     "B2M0 laser": (A / "Scnn1aAi14_B2M0/04192024/run3", CFG / "params_B2M0_04192024.json", 5),
     "A2M0 laser": (A / "Scnn1aAi14_A2M0/12152023/run1", CFG / "params_A2M0_12152023.json", 5),
 }
+# von Frey runs of the B1M0 and B2M0 laser days (20 trials each; run2 and run4 on the SSD, the
+# others on the md0 disk)
+MD0 = Path("/mnt/md0/data/2P/Analysis_2P")
+for _r in range(2, 7):
+    SESSIONS[f"B1M0 vF run{_r}"] = ((A if _r == 2 else MD0) / f"Scnn1aAi14_B1M0/04182024/run{_r}",
+                                    CFG / "params_B1M0_04182024_vF.json", 1)
+for _r in range(4, 10):
+    SESSIONS[f"B2M0 vF run{_r}"] = ((A if _r == 4 else MD0) / f"Scnn1aAi14_B2M0/04192024/run{_r}",
+                                    CFG / "params_B2M0_04192024_vF.json", 1)
+# one row per recording; a row with several runs shows the mean over its runs
+ROWS = {k: [k] for k in SESSIONS if " vF run" not in k}
+ROWS["B1M0 vF"] = [f"B1M0 vF run{r}" for r in range(2, 7)]
+ROWS["B2M0 vF"] = [f"B2M0 vF run{r}" for r in range(4, 10)]
+
+
+def mean_results(per_run):
+    """Average benchmark results ({tag: {variant: {metric: value}}}) over runs."""
+    out = {}  # keys in file order (dict.fromkeys, not sets), so the summary json diffs cleanly
+    for tag in dict.fromkeys(t for r in per_run for t in r):
+        variants = dict.fromkeys(v for r in per_run if tag in r for v in r[tag])
+        out[tag] = {}
+        for var in variants:
+            vals = [r[tag][var] for r in per_run if var in r.get(tag, {})]
+            out[tag][var] = {m: float(np.mean([v[m] for v in vals])) for m in vals[0]}
+    return out
+
+
 SOFT = "soft_b200_w8_g1"
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 C_NONE, C_MATLAB, C_SOFT = "#8a8985", "#2a78d6", "#eb6834"
@@ -75,16 +102,22 @@ def _style(ax):
     ax.tick_params(colors=MUTED, labelsize=8)
 
 
+def load_session(label):
+    r = {}
+    for tag in ("", "rules", "soft"):
+        f = SESSIONS[label][0] / "benchmark" / f"real_zcorr_benchmark{'_' + tag if tag else ''}.json"
+        if f.exists():
+            r[tag] = json.loads(f.read_text())["results"]
+    return r
+
+
 def load_results():
+    """Results per row of ROWS (mean over the row's runs)."""
     res = {}
-    for label, (exp, _, _) in SESSIONS.items():
-        r = {}
-        for tag in ("", "rules", "soft"):
-            f = exp / "benchmark" / f"real_zcorr_benchmark{'_' + tag if tag else ''}.json"
-            if f.exists():
-                r[tag] = json.loads(f.read_text())["results"]
-        if r:
-            res[label] = r
+    for row, labels in ROWS.items():
+        per_run = [r for r in map(load_session, labels) if r]
+        if per_run:
+            res[row] = mean_results(per_run)
     return res
 
 
