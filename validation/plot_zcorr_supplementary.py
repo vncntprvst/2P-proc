@@ -41,7 +41,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 from make_realdata_figures import SESSIONS  # noqa: E402
-from real_zcorr_benchmark import fit_model, load_inputs, trial_avg  # noqa: E402
+from real_zcorr_benchmark import fit_model, load_inputs, stim_jump, trial_avg  # noqa: E402
 from stim_response_analysis import DEFAULT_PARAMS  # noqa: E402
 
 NF, STIM, FR, N_LEVEL = 80, 20, 20.0, 5  # synthetic trial layout
@@ -197,7 +197,7 @@ def panel_real_example(sf, d, corr, sel, p):
     zt = d["patch_depth"].reshape(-1, nf)[sel]
     zt = zt - zt[:, : round(fr * p["stim_delay"])].mean(1, keepdims=True)
     pred = trial_avg(d["regs"]["auto_raw"], nf, sel)
-    jump = int(np.argmax(np.diff(zt.mean(0)[round(fr) - 1:])) + round(fr))
+    jump = stim_jump(zt.mean(0), round(fr))[0]
     order = np.argsort(pred[:, jump - 1: jump + 3].mean(1))
     vmax = np.quantile(np.abs(trial_avg(d["dff"], nf, sel)), 0.99)
     cols = [("none", LABEL["none"]), ("rigid_zpos", LABEL["rigid_zpos"]), ("auto", LABEL["auto"]),

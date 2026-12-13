@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from real_zcorr_benchmark import fit_model, load_inputs, trial_avg  # noqa: E402
+from real_zcorr_benchmark import fit_model, load_inputs, stim_jump, trial_avg  # noqa: E402
 from stim_response_analysis import DEFAULT_PARAMS  # noqa: E402
 
 A = Path("/home/wanglab/data/2P/Analysis_2P")
@@ -159,7 +159,7 @@ def fig_reproduction(out_dir, label="D1M2 laser (S2P)"):
     zp = mean_patch_depth(SESSIONS[label][0]).reshape(-1, nf)[sel]
     zp = zp - zp[:, : round(fr)].mean(1, keepdims=True)
     ref = trial_avg(d["regs"]["uni_raw"], nf, sel)
-    jump = int(np.argmax(np.diff(zt.mean(0)[round(fr) - 1 :])) + round(fr))
+    jump = stim_jump(zt.mean(0), round(fr))[0]
     order = np.argsort(ref[:, jump - 1 : jump + 3].mean(1))
     vmax = np.quantile(np.abs(trial_avg(d["dff"], nf, sel)), 0.99)
     fig = plt.figure(figsize=(13, 6.2))
@@ -204,7 +204,7 @@ def fig_mechanism(out_dir, label="D1M2 laser (S2P)"):
     d, c, stim, p = corrected_variants(label)
     nf, fr, vt = d["nf"], d["fr"], d["vec_trial"]
     zavg = d["zpos"].reshape(-1, nf).mean(0)
-    jump = int(np.argmax(np.diff(zavg[round(fr) - 1 :])) + round(fr))
+    jump = stim_jump(zavg - zavg[: round(fr)].mean(), round(fr))[0]
     win, base = slice(jump - 1, jump + 3), slice(round(fr) - 4, round(fr))
 
     def defl(x):

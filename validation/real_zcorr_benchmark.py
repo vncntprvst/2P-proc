@@ -147,6 +147,20 @@ def fit_model(fit, dff, reg, zpos, vec_trial, nf, train=None):
     return np.einsum("nk,nkt->nt", coef, X)
 
 
+def stim_jump(zavg, onset):
+    """Frame and direction of the stimulus-locked z-jump in a trial-averaged z trace.
+
+    The direction is that of the largest deviation from baseline after ``onset``; the jump is
+    the steepest step in that direction up to that peak. Depth drops at the stimulus in some
+    recordings, and the return towards baseline after the peak can be as steep as the jump.
+    Returns (frame, sign), the frame being the first one after the step.
+    """
+    peak = onset + int(np.argmax(np.abs(zavg[onset:])))
+    sign = 1.0 if zavg[peak] >= 0 else -1.0
+    steps = sign * np.diff(zavg[onset - 1 : peak + 1])
+    return onset + int(np.argmax(steps)), sign
+
+
 def trial_avg(x, nf, trials=None):
     x3 = x.reshape(len(x), -1, nf)
     return (x3 if trials is None else x3[:, trials]).mean(1)
@@ -208,7 +222,7 @@ def evaluate(d, variants, seed=0, stim=4):
     zt = zpos.reshape(-1, nf)
     zt = zt - zt[:, :nf_delay].mean(1, keepdims=True)
     zavg = zt.mean(0)
-    jump = int(np.argmax(np.diff(zavg[nf_delay - 1 :])) + nf_delay)
+    jump, jump_sign = stim_jump(zavg, nf_delay)
     win = slice(jump - 1, jump + 3)
     dz = np.abs(np.diff(zt, axis=1))
     spont = [(i, j + 1) for i, j in zip(*np.nonzero(dz >= 2))
@@ -220,7 +234,8 @@ def evaluate(d, variants, seed=0, stim=4):
     amp = 3 * dff[:, d["baseline"][: dff.shape[1]]].std(1) * inj_rois
     kern = np.zeros(nf)
     kern[jump:] = gcamp_kernel(nf - jump, fr)
-    zstep_trial = zt[:, jump : jump + 3].mean(1) - zt[:, jump - 3 : jump].mean(1)
+    # step in the direction of the trial-averaged jump
+    zstep_trial = jump_sign * (zt[:, jump : jump + 3].mean(1) - zt[:, jump - 3 : jump].mean(1))
     trial_gain = {
         "indep": rng.lognormal(0, 0.5, n_trial),
         "coupled": np.clip(zstep_trial, 0, None) / max(np.clip(zstep_trial, 0, None).mean(), 1e-9),
@@ -267,7 +282,8 @@ def evaluate(d, variants, seed=0, stim=4):
             truth = trial_avg(inj, nf)[inj_rois]
             r[f"inject_{k}"] = float((gain * truth).sum() / (truth**2).sum())
         results[name] = r
-    meta = dict(n_roi=int(n_roi), jump_frame=jump, jump_time_s=(jump + 1) / fr, n_spont_jumps=len(spont),
+    meta = dict(n_roi=int(n_roi), jump_frame=jump, jump_time_s=(jump + 1) / fr, jump_sign=jump_sign,
+                n_spont_jumps=len(spont),
                 n_top_zloaded=int(top.sum()))
     return results, corrected, meta
 
