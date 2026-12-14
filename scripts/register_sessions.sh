@@ -128,8 +128,13 @@ echo "Method: $METHOD; image: $IMAGE; binds: $BINDS"
 module load apptainer/1.4.2 2>/dev/null || module load apptainer 2>/dev/null || true
 CONTAINER_CMD=$(command -v apptainer || command -v singularity)
 export MPLBACKEND=Agg
+# Job-specific temp folder: ROICaT downloads its ROInet model to the temp folder, and the node's
+# /tmp is shared with jobs starting at the same time (one would read the other's partial file)
+JOB_TMP=$(mktemp -d)
+export APPTAINERENV_TMPDIR="$JOB_TMP" SINGULARITYENV_TMPDIR="$JOB_TMP"
 "$CONTAINER_CMD" run --cleanenv -B "$BINDS" "$IMAGE" \
     python -u -m pipeline.register_sessions "${ARGS[@]}" "${EXTRA[@]}"
 STATUS=$?
+rm -rf "${JOB_TMP:?}"
 echo "Finished with status $STATUS at $(date)"
 exit $STATUS
